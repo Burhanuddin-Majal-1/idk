@@ -1,0 +1,268 @@
+{
+  "entities": {
+    "Group": {
+      "title": "Chat Group",
+      "description": "A shared multi-AI group chat room containing invited OpenRouter models and messages.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the chat group."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240,
+          "description": "Optional short topic description."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "description": "Firebase Auth UID of the group creator."
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Display name of the group creator."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public", "private"],
+          "description": "Whether other signed-in users can discover and join the room."
+        },
+        "aiCount": {
+          "type": "integer",
+          "description": "Number of OpenRouter AI models currently assigned to the group (0 to 50)."
+        },
+        "messageCount": {
+          "type": "integer",
+          "description": "Total count of messages posted in the group."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last activity timestamp."
+        }
+      },
+      "required": ["name", "description", "ownerId", "ownerName", "visibility", "aiCount", "messageCount", "createdAt", "updatedAt"]
+    },
+    "GroupMember": {
+      "title": "Group Member",
+      "description": "Tracks a user participating in a group room.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "description": "Firebase Auth UID of the member."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Member display name inside the room."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "member"],
+          "description": "Member permission tier."
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server join timestamp."
+        }
+      },
+      "required": ["uid", "displayName", "role", "joinedAt"]
+    },
+    "GroupAI": {
+      "title": "Group AI Member",
+      "description": "An OpenRouter model invited to a chat group with a custom @handle and system prompt.",
+      "type": "object",
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "description": "Parent group ID."
+        },
+        "modelId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120,
+          "pattern": "^[a-zA-Z0-9._:/-]+$",
+          "description": "OpenRouter model identifier."
+        },
+        "handle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9][a-z0-9_-]*$",
+          "description": "Unique lowercase @handle within the group."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Human-readable AI name."
+        },
+        "systemPrompt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2000,
+          "description": "Persona and response instructions sent to OpenRouter."
+        },
+        "addedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "description": "UID of the user who invited this AI."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": ["groupId", "modelId", "handle", "displayName", "systemPrompt", "addedBy", "createdAt"]
+    },
+    "GroupMessage": {
+      "title": "Group Message",
+      "description": "An immutable human or AI message in a group chat room.",
+      "type": "object",
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "description": "Parent group ID."
+        },
+        "senderType": {
+          "type": "string",
+          "enum": ["user", "ai"],
+          "description": "Whether the message came from a human user or an AI model."
+        },
+        "senderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "description": "UID of the human sender or the user who triggered the AI reply."
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Human nickname or @handle for AI messages."
+        },
+        "modelId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120,
+          "description": "OpenRouter model ID for AI replies, empty string for user messages."
+        },
+        "targetHandles": {
+          "type": "array",
+          "description": "List of @handles or ['all'] targeted by the message (max 20 entries)."
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16000,
+          "description": "Plain-text / markdown message body."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": ["groupId", "senderType", "senderId", "senderName", "modelId", "targetHandles", "content", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Non-PII display preference for an authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "description": "Firebase Auth UID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Preferred nickname displayed in group chats."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["uid", "displayName", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "Admin Record",
+      "description": "Server-managed administrator designation.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "description": "Admin role marker."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": ["role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/groups/{groupId}": {
+      "schema": { "$ref": "#/entities/Group" },
+      "description": "Top-level group chat rooms."
+    },
+    "/groups/{groupId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/GroupMember" },
+      "description": "Subcollection of users who have joined a group room."
+    },
+    "/groups/{groupId}/ais/{aiId}": {
+      "schema": { "$ref": "#/entities/GroupAI" },
+      "description": "Subcollection of OpenRouter AI models invited to a group, keyed by lowercase handle."
+    },
+    "/groups/{groupId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/GroupMessage" },
+      "description": "Subcollection of immutable human and AI chat messages in a group."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private owner-only non-PII user display settings."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Read-own admin marker collection; client writes forbidden."
+    }
+  }
+}

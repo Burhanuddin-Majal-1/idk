@@ -1,0 +1,315 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Hardened Primitives
+    // ---------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'thatonebirdguy52@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isGroupOwner(groupId) {
+      return get(/databases/$(database)/documents/groups/$(groupId)).data.ownerId == request.auth.uid;
+    }
+
+    function canAccessGroup(groupId) {
+      return exists(/databases/$(database)/documents/groups/$(groupId)) && (
+        get(/databases/$(database)/documents/groups/$(groupId)).data.visibility == 'public' ||
+        get(/databases/$(database)/documents/groups/$(groupId)).data.ownerId == request.auth.uid ||
+        exists(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid)) ||
+        isAdmin()
+      );
+    }
+
+    // ---------------------------------------------------------
+    // Validation Blueprints (called on both create and update)
+    // ---------------------------------------------------------
+    function isValidGroup(data) {
+      return data.keys().hasAll([
+          'name', 'description', 'ownerId', 'ownerName',
+          'visibility', 'aiCount', 'messageCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'description', 'ownerId', 'ownerName',
+          'visibility', 'aiCount', 'messageCount', 'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.description is string && data.description.size() <= 240
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 60
+        && data.visibility in ['public', 'private']
+        && data.aiCount is int && data.aiCount >= 0 && data.aiCount <= 50
+        && data.messageCount is int && data.messageCount >= 0 && data.messageCount <= 1000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGroupMember(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'joinedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'joinedAt'])
+        && data.uid is string && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.role in ['owner', 'member']
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidGroupAI(data) {
+      return data.keys().hasAll([
+          'groupId', 'modelId', 'handle', 'displayName',
+          'systemPrompt', 'addedBy', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'groupId', 'modelId', 'handle', 'displayName',
+          'systemPrompt', 'addedBy', 'createdAt'
+        ])
+        && data.groupId is string && isValidId(data.groupId)
+        && data.modelId is string && data.modelId.size() >= 3 && data.modelId.size() <= 120
+        && data.modelId.matches('^[a-zA-Z0-9._:/-]+$')
+        && data.handle is string && data.handle.size() >= 1 && data.handle.size() <= 24
+        && data.handle.matches('^[a-z0-9][a-z0-9_-]*$')
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.systemPrompt is string && data.systemPrompt.size() <= 2000
+        && data.addedBy is string && isValidId(data.addedBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidGroupMessage(data) {
+      return data.keys().hasAll([
+          'groupId', 'senderType', 'senderId', 'senderName',
+          'modelId', 'targetHandles', 'content', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'groupId', 'senderType', 'senderId', 'senderName',
+          'modelId', 'targetHandles', 'content', 'createdAt'
+        ])
+        && data.groupId is string && isValidId(data.groupId)
+        && data.senderType in ['user', 'ai']
+        && data.senderId is string && isValidId(data.senderId)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60
+        && data.modelId is string && data.modelId.size() <= 120
+        && (data.modelId.size() == 0 || data.modelId.matches('^[a-zA-Z0-9._:/-]+$'))
+        && data.targetHandles is list && data.targetHandles.size() <= 20
+        && (data.targetHandles.size() == 0 || (data.targetHandles[0] is string && data.targetHandles[0].size() <= 24))
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 16000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'updatedAt'])
+        && data.uid is string && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Groups
+    // ---------------------------------------------------------
+    match /groups/{groupId} {
+      allow get: if isSignedIn() && isValidId(groupId) && (
+        existing().visibility == 'public' ||
+        existing().ownerId == request.auth.uid ||
+        exists(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid)) ||
+        isAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.visibility == 'public' ||
+        resource.data.ownerId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isVerified()
+        && isValidId(groupId)
+        && isValidGroup(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().aiCount == 0
+        && incoming().messageCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidGroup(incoming())
+        && isVerified()
+        && isValidId(groupId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'visibility', 'updatedAt'])
+          ) ||
+          (
+            canAccessGroup(groupId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['aiCount', 'updatedAt']) &&
+            (incoming().aiCount == existing().aiCount + 1 || incoming().aiCount == existing().aiCount - 1)
+          ) ||
+          (
+            canAccessGroup(groupId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['messageCount', 'updatedAt']) &&
+            incoming().messageCount == existing().messageCount + 1
+          )
+        );
+
+      allow delete: if isVerified() && isValidId(groupId) && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+
+      // Subcollection: Group Members
+      match /members/{memberUid} {
+        allow get: if isSignedIn() && isValidId(groupId) && isValidId(memberUid) && canAccessGroup(groupId);
+        allow list: if isSignedIn() && canAccessGroup(groupId);
+
+        allow create: if isVerified()
+          && isValidId(groupId)
+          && isValidId(memberUid)
+          && memberUid == request.auth.uid
+          && isValidGroupMember(incoming())
+          && incoming().uid == request.auth.uid
+          && incoming().joinedAt == request.time
+          && canAccessGroup(groupId)
+          && (
+            (incoming().role == 'owner' && isGroupOwner(groupId)) ||
+            (incoming().role == 'member' && !isGroupOwner(groupId))
+          );
+
+        allow update: if isValidGroupMember(incoming())
+          && isVerified()
+          && isValidId(groupId)
+          && isValidId(memberUid)
+          && memberUid == request.auth.uid
+          && incoming().uid == existing().uid
+          && incoming().role == existing().role
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['displayName'])
+          && canAccessGroup(groupId);
+
+        allow delete: if isVerified() && isValidId(groupId) && isValidId(memberUid) && (
+          memberUid == request.auth.uid || isGroupOwner(groupId) || isAdmin()
+        );
+      }
+
+      // Subcollection: Group AI Members (doc ID == lowercase handle for atomic uniqueness)
+      match /ais/{aiId} {
+        allow get: if isSignedIn() && isValidId(groupId) && isValidId(aiId) && canAccessGroup(groupId);
+        allow list: if isSignedIn() && canAccessGroup(groupId);
+
+        allow create: if isVerified()
+          && isValidId(groupId)
+          && isValidId(aiId)
+          && isValidGroupAI(incoming())
+          && incoming().groupId == groupId
+          && incoming().handle == aiId
+          && incoming().addedBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && canAccessGroup(groupId);
+
+        allow update: if isValidGroupAI(incoming())
+          && isVerified()
+          && isValidId(groupId)
+          && isValidId(aiId)
+          && incoming().groupId == existing().groupId
+          && incoming().handle == existing().handle
+          && incoming().modelId == existing().modelId
+          && incoming().addedBy == existing().addedBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'systemPrompt'])
+          && canAccessGroup(groupId)
+          && (existing().addedBy == request.auth.uid || isGroupOwner(groupId) || isAdmin());
+
+        allow delete: if isVerified()
+          && isValidId(groupId)
+          && isValidId(aiId)
+          && canAccessGroup(groupId)
+          && (existing().addedBy == request.auth.uid || isGroupOwner(groupId) || isAdmin());
+      }
+
+      // Subcollection: Group Messages (immutable after creation)
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(groupId) && isValidId(messageId) && canAccessGroup(groupId);
+        allow list: if isSignedIn() && canAccessGroup(groupId);
+
+        allow create: if isVerified()
+          && isValidId(groupId)
+          && isValidId(messageId)
+          && isValidGroupMessage(incoming())
+          && incoming().groupId == groupId
+          && incoming().senderId == request.auth.uid
+          && incoming().createdAt == request.time
+          && canAccessGroup(groupId);
+
+        allow update: if false;
+
+        allow delete: if isVerified()
+          && isValidId(groupId)
+          && isValidId(messageId)
+          && canAccessGroup(groupId)
+          && (existing().senderId == request.auth.uid || isGroupOwner(groupId) || isAdmin());
+      }
+    }
+
+    // ---------------------------------------------------------
+    // Users (Private non-PII profile settings)
+    // ---------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if false;
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidUserProfile(incoming())
+        && isVerified()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Admins (Server-managed only; clients can only read own doc)
+    // ---------------------------------------------------------
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list, create, update, delete: if false;
+    }
+  }
+}

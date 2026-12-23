@@ -1,6 +1,6 @@
 {
-  "name": "",
-  "description": "",
+  "name": "Polylogue",
+  "description": "Multi-AI group chat powered by OpenRouter credentials, with real-time shared rooms, @all broadcasting, and specific @handle mentions.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
